@@ -16,7 +16,9 @@ import com.example.stockopname.data.OpnameSession
 import com.example.stockopname.data.ReportRow
 import com.example.stockopname.data.Repository
 import com.example.stockopname.data.RowStatus
+import com.example.stockopname.data.ScanLog
 import com.example.stockopname.util.Csv
+import com.example.stockopname.util.scanLogsCsv
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -97,16 +99,35 @@ sealed interface SessionDialog {
         val name: String,
         val current: Double,
         val replace: Boolean,
+        /** true = muncul karena barcode discan (dicatat di riwayat). */
+        val fromScan: Boolean = false,
     ) : SessionDialog
 }
 
-data class LastScan(val barcode: String, val name: String?, val total: Double, val ok: Boolean)
+data class LastScan(
+    val barcode: String,
+    val name: String?,
+    val total: Double,
+    val ok: Boolean,
+    val time: Long = System.currentTimeMillis(),
+)
 
 class SessionViewModel(saved: SavedStateHandle, private val repo: Repository) : ViewModel() {
     val sessionId: Long = checkNotNull(saved["id"])
 
     val session = repo.observeSession(sessionId).state(this, null)
     val rows = repo.scanned(sessionId).state(this, emptyList())
+    val logs = repo.scanLogs(sessionId).state(this, emptyList<ScanLog>())
+
+    /** Catat ke riwayat scan dengan waktu saat ini. */
+    private suspend fun log(barcode: String, name: String?, qty: Double, total: Double, mode: String = "Tambah") {
+        repo.logScan(ScanLog(sessionId = sessionId, barcode = barcode, name = name, qty = qty, total = total, mode = mode))
+    }
+
+    suspend fun exportLogs(): Pair<String, String>? {
+        val s = session.value ?: return null
+        return "riwayat_scan_${s.name}_${s.id}.csv" to scanLogsCsv(s, repo.allScanLogs(sessionId))
+    }
 
     /** true = setiap scan menanyakan jumlah; false = otomatis +1. */
     val askQty = MutableStateFlow(false)
@@ -129,10 +150,11 @@ class SessionViewModel(saved: SavedStateHandle, private val repo: Repository) : 
                 }
                 askQty.value -> {
                     _beep.emit(true)
-                    dialog.value = SessionDialog.Qty(code, item.name, repo.currentCount(sessionId, code), replace = false)
+                    dialog.value = SessionDialog.Qty(code, item.name, repo.currentCount(sessionId, code), replace = false, fromScan = true)
                 }
                 else -> {
                     val total = repo.addCount(sessionId, code, 1.0)
+                    log(code, item.name, 1.0, total)
                     _beep.emit(true)
                     lastScan.value = LastScan(code, item.name, total, ok = true)
                 }
@@ -144,22 +166,26 @@ class SessionViewModel(saved: SavedStateHandle, private val repo: Repository) : 
         dialog.value = SessionDialog.Qty(row.barcode, row.name ?: row.barcode, row.counted ?: 0.0, replace = true)
     }
 
-    fun submitQty(barcode: String, qty: Double, replace: Boolean) = viewModelScope.launch {
+    fun submitQty(barcode: String, qty: Double, replace: Boolean, fromScan: Boolean = false) = viewModelScope.launch {
         val total = if (replace) qty.also { repo.setCount(sessionId, barcode, it) }
         else repo.addCount(sessionId, barcode, qty)
-        lastScan.value = LastScan(barcode, repo.findItem(barcode)?.name, total, ok = true)
+        val name = repo.findItem(barcode)?.name
+        if (fromScan) log(barcode, name, qty, total, if (replace) "Set total" else "Tambah")
+        lastScan.value = LastScan(barcode, name, total, ok = true)
         dialog.value = null
     }
 
     fun registerAndCount(item: Item, qty: Double) = viewModelScope.launch {
         repo.saveItem(item)
         val total = repo.addCount(sessionId, item.barcode, qty)
+        log(item.barcode, item.name, qty, total)
         lastScan.value = LastScan(item.barcode, item.name, total, ok = true)
         dialog.value = null
     }
 
     fun countUnregistered(barcode: String, qty: Double) = viewModelScope.launch {
         val total = repo.addCount(sessionId, barcode, qty)
+        log(barcode, null, qty, total)
         lastScan.value = LastScan(barcode, null, total, ok = true)
         dialog.value = null
     }

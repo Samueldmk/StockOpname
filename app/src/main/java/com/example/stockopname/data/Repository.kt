@@ -4,6 +4,7 @@ class Repository(db: AppDatabase) {
     private val items = db.itemDao()
     private val sessions = db.sessionDao()
     private val counts = db.countDao()
+    private val logs = db.scanLogDao()
 
     // Master barang
     fun searchItems(q: String) = items.search(q)
@@ -31,4 +32,9 @@ class Repository(db: AppDatabase) {
     suspend fun removeCount(sessionId: Long, barcode: String) = counts.remove(sessionId, barcode)
     fun scanned(sessionId: Long) = counts.scanned(sessionId)
     fun report(sessionId: Long) = counts.report(sessionId)
+
+    // Riwayat scan
+    suspend fun logScan(log: ScanLog) = logs.insert(log)
+    fun scanLogs(sessionId: Long) = logs.observe(sessionId)
+    suspend fun allScanLogs(sessionId: Long) = logs.all(sessionId)
 }

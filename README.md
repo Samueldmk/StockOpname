@@ -10,6 +10,7 @@ Berjalan **sepenuhnya offline**: data tersimpan di HP dan barcode dibaca di pera
 - **Dua mode hitung**: *Otomatis +1* per scan, atau *Input jumlah* (muncul dialog jumlah setiap scan — cocok untuk barang per dus).
 - **Master barang**: tambah/ubah/hapus, cari, **impor & ekspor CSV**.
 - **Barcode tak dikenal** saat scan: langsung daftarkan sebagai barang baru, atau hitung saja.
+- **Waktu scan**: jam scan tampil di kartu scan terakhir dan di daftar barang; **riwayat scan** lengkap per sesi (ikon jam di layar sesi), bisa dibagikan sebagai CSV.
 - **Sesi opname** terpisah (per gudang/rak/periode), bisa dikunci setelah selesai.
 - **Laporan selisih**: Sesuai / Selisih / Belum dihitung / Tidak terdaftar, dengan filter.
 - **Ekspor laporan CSV** (pemisah `;`, langsung rapi di Excel Indonesia) lewat menu Bagikan (WhatsApp, Email, Drive, File).

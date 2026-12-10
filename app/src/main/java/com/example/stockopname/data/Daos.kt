@@ -94,3 +94,15 @@ abstract class CountDao {
     )
     abstract fun report(sessionId: Long): Flow<List<ReportRow>>
 }
+
+@Dao
+interface ScanLogDao {
+    @Insert
+    suspend fun insert(log: ScanLog)
+
+    @Query("SELECT * FROM scan_logs WHERE sessionId = :sessionId ORDER BY time DESC, id DESC")
+    fun observe(sessionId: Long): Flow<List<ScanLog>>
+
+    @Query("SELECT * FROM scan_logs WHERE sessionId = :sessionId ORDER BY time ASC, id ASC")
+    suspend fun all(sessionId: Long): List<ScanLog>
+}

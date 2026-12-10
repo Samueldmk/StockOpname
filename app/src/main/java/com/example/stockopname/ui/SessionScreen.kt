@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Videocam
@@ -50,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,9 +71,14 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.stockopname.data.Item
+import com.example.stockopname.data.ScanLog
 import com.example.stockopname.util.Csv
 import com.example.stockopname.util.ScanFeedback
+import com.example.stockopname.util.clock
 import com.example.stockopname.util.fmt
+import com.example.stockopname.util.shareCsv
+import com.example.stockopname.util.shortTime
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,6 +93,9 @@ fun SessionScreen(
     val askQty by vm.askQty.collectAsStateWithLifecycle()
     val dialog by vm.dialog.collectAsStateWithLifecycle()
     val last by vm.lastScan.collectAsStateWithLifecycle()
+    val logs by vm.logs.collectAsStateWithLifecycle()
+    var showLog by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val closed = session?.closed == true
 
     var cameraOn by rememberSaveable { mutableStateOf(true) }
@@ -109,6 +120,7 @@ fun SessionScreen(
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") } },
                 actions = {
+                    IconButton(onClick = { showLog = true }) { Icon(Icons.Default.History, "Riwayat scan") }
                     IconButton(onClick = { vm.setClosed(!closed) }) {
                         Icon(if (closed) Icons.Default.Lock else Icons.Default.LockOpen, if (closed) "Buka sesi" else "Tutup sesi")
                     }
@@ -195,6 +207,13 @@ fun SessionScreen(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             Text(r.barcode, style = MaterialTheme.typography.bodySmall)
+                            r.updatedAt?.let {
+                                Text(
+                                    "Terakhir: ${it.shortTime()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
                         Text(
                             "${r.counted?.fmt() ?: "0"} ${r.unit.orEmpty()}",
@@ -211,7 +230,7 @@ fun SessionScreen(
         is SessionDialog.Qty -> QtyDialog(
             d,
             onDismiss = vm::dismissDialog,
-            onSubmit = { vm.submitQty(d.barcode, it, d.replace) },
+            onSubmit = { vm.submitQty(d.barcode, it, d.replace, d.fromScan) },
             onDelete = { vm.remove(d.barcode) },
         )
         is SessionDialog.Unknown -> UnknownBarcodeDialog(
@@ -222,6 +241,65 @@ fun SessionScreen(
         )
         null -> Unit
     }
+
+    if (showLog) {
+        ScanLogDialog(
+            logs = logs,
+            onShare = {
+                showLog = false
+                scope.launch { vm.exportLogs()?.let { (name, csv) -> shareCsv(context, name, csv) } }
+            },
+            onDismiss = { showLog = false },
+        )
+    }
+}
+
+@Composable
+private fun ScanLogDialog(logs: List<ScanLog>, onShare: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Riwayat scan (${logs.size})") },
+        text = {
+            if (logs.isEmpty()) {
+                Text("Belum ada scan di sesi ini.")
+            } else {
+                LazyColumn(Modifier.heightIn(max = 440.dp)) {
+                    items(logs, key = { it.id }) { l ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                l.time.clock(),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(end = 10.dp),
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    l.name ?: "⚠ Tidak terdaftar",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${l.time.shortTime()} • ${l.barcode}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    if (l.mode == "Set total") "= ${l.qty.fmt()}" else "+${l.qty.fmt()}",
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text("total ${l.total.fmt()}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = logs.isNotEmpty(), onClick = onShare) { Text("Bagikan CSV") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Tutup") } },
+    )
 }
 
 @Composable
@@ -232,7 +310,7 @@ private fun LastScanCard(s: LastScan) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(s.name ?: "Barcode tidak terdaftar", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(s.barcode, style = MaterialTheme.typography.bodySmall)
+                Text("${s.barcode} • discan ${s.time.clock()}", style = MaterialTheme.typography.bodySmall)
             }
             Text(s.total.fmt(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         }

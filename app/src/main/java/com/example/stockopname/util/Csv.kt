@@ -3,6 +3,7 @@ package com.example.stockopname.util
 import com.example.stockopname.data.Item
 import com.example.stockopname.data.OpnameSession
 import com.example.stockopname.data.ReportRow
+import com.example.stockopname.data.ScanLog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -72,12 +73,13 @@ object Csv {
 
     fun reportCsv(session: OpnameSession, rows: List<ReportRow>): String = buildString {
         val df = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("id", "ID"))
+        val dfs = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale("id", "ID"))
         append('﻿')
         appendLine(row("Sesi", session.name))
         appendLine(row("Lokasi", session.location))
         appendLine(row("Tanggal", df.format(Date(session.createdAt))))
         appendLine()
-        appendLine(row("barcode", "nama", "satuan", "stok_sistem", "stok_fisik", "selisih", "status", "waktu_hitung"))
+        appendLine(row("barcode", "nama", "satuan", "stok_sistem", "stok_fisik", "selisih", "status", "waktu_scan_terakhir"))
         rows.forEach { r ->
             appendLine(
                 row(
@@ -88,12 +90,42 @@ object Csv {
                     r.counted?.fmt().orEmpty(),
                     r.difference?.fmt().orEmpty(),
                     r.status.label,
-                    r.updatedAt?.let { df.format(Date(it)) }.orEmpty(),
+                    r.updatedAt?.let { dfs.format(Date(it)) }.orEmpty(),
                 )
             )
         }
     }
 }
+
+/** Riwayat scan lengkap, urut dari scan paling awal. */
+fun scanLogsCsv(session: OpnameSession, logs: List<ScanLog>): String = buildString {
+    val dfs = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale("id", "ID"))
+    append('\uFEFF')
+    appendLine(listOf("Sesi", session.name).joinToString(";"))
+    appendLine(listOf("Lokasi", session.location).joinToString(";"))
+    appendLine()
+    appendLine("waktu_scan;barcode;nama;jumlah;mode;total_fisik")
+    logs.forEach { l ->
+        appendLine(
+            listOf(
+                dfs.format(Date(l.time)),
+                l.barcode,
+                l.name ?: "(tidak terdaftar)",
+                l.qty.fmt(),
+                l.mode,
+                l.total.fmt(),
+            ).joinToString(";") { v ->
+                if (v.any { it == ';' || it == '"' || it == '\n' || it == ',' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
+            }
+        )
+    }
+}
+
+/** Jam saja, mis. 08:10:23 */
+fun Long.clock(): String = SimpleDateFormat("HH:mm:ss", Locale("id", "ID")).format(Date(this))
+
+/** Tanggal + jam singkat, mis. 10/12 08:10 */
+fun Long.shortTime(): String = SimpleDateFormat("dd/MM HH:mm", Locale("id", "ID")).format(Date(this))
 
 /** 5.0 -> "5", 2.5 -> "2.5" */
 fun Double.fmt(): String =

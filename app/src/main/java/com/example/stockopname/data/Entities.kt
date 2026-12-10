@@ -48,6 +48,33 @@ data class CountEntry(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
+/** Satu catatan riwayat scan: kapan, barang apa, berapa. */
+@Entity(
+    tableName = "scan_logs",
+    foreignKeys = [
+        ForeignKey(
+            entity = OpnameSession::class,
+            parentColumns = ["id"],
+            childColumns = ["sessionId"],
+            onDelete = ForeignKey.CASCADE,
+        )
+    ],
+    indices = [Index("sessionId")],
+)
+data class ScanLog(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val sessionId: Long,
+    val barcode: String,
+    val name: String?,
+    /** Jumlah pada scan ini. */
+    val qty: Double,
+    /** Total fisik setelah scan ini. */
+    val total: Double,
+    /** "Tambah" atau "Set total". */
+    val mode: String,
+    val time: Long = System.currentTimeMillis(),
+)
+
 data class SessionSummary(
     @Embedded val session: OpnameSession,
     val itemCount: Int,
